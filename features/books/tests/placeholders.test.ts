@@ -8,7 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SIZES, THUMB_WIDTHS, WIDE_THUMB_WIDTH } from '../src/index.ts';
 
 const run = promisify(execFile);
 const drawScript = fileURLToPath(new URL('../../../packages/page-curl/scripts/make-placeholders.mjs', import.meta.url));
@@ -140,6 +142,34 @@ describe('placeholder Books (#331)', { timeout: 60_000 }, () => {
 
   const cover = (slug: string) => files.get(slug)![0]!.svg;
 
+  // #8: a copy cut at a fractional size gets a half see-through edge. Each SVG's declared size is what the image
+  // pipeline scales: every web copy (a long side in `SIZES`, skipping those above the original) and every Cover
+  // thumbnail (a width in `THUMB_WIDTHS`, and `WIDE_THUMB_WIDTH` when the smallest web copy is wider) must land on a
+  // whole number of pixels across, and each web copy down too.
+  it('sizes every placeholder so each of its copies is a whole number of pixels (#8)', () => {
+    const whole = (x: number) => Math.abs(x - Math.round(x)) < 1e-9;
+    const fractional: string[] = [];
+    for (const slug of SLUGS) {
+      for (const [n, { name, svg }] of files.get(slug)!.entries()) {
+        const { width: w, height: h } = root(svg);
+        expect(Number.isInteger(w) && Number.isInteger(h), `${slug}/${name}: declared ${w}×${h}`).toBe(true);
+        const long = Math.max(w, h);
+        const sizes = SIZES.filter((s, i) => i === 0 || s <= long);
+        for (const s of sizes) {
+          const k = Math.min(1, s / long);
+          if (!whole(w * k) || !whole(h * k)) fractional.push(`${slug}/${name} @${s}: ${w * k}×${h * k}`);
+        }
+        if (n !== 0) continue;
+        const smallest = w * Math.min(1, sizes[0]! / long);
+        for (const t of [...THUMB_WIDTHS, ...(smallest > WIDE_THUMB_WIDTH ? [WIDE_THUMB_WIDTH] : [])]) {
+          const across = Math.min(t, w); // a thumbnail is never wider than its original
+          if (!whole(across)) fractional.push(`${slug}/${name} @${t}w: ${across} across`);
+        }
+      }
+    }
+    expect(fractional).toEqual([]);
+  });
+
   it('draws each Cover and Page SVG in its Book shape, with no preserveAspectRatio="none"', () => {
     for (const [i, slug] of SLUGS.entries()) {
       const svgs = files.get(slug)!;
@@ -209,5 +239,34 @@ describe('placeholder Books (#331)', { timeout: 60_000 }, () => {
     expect(light.length, 'the light Cover has a grid').toBeGreaterThan(0);
     expect(Math.min(...light), 'faintest grid line').toBeGreaterThanOrEqual(Math.min(...dark));
     expect(Math.max(...light), 'strongest grid line').toBeGreaterThanOrEqual(Math.max(...dark));
+  });
+});
+
+// #8: the committed placeholder store, as e2e and the screenshots load it, has no half see-through column in any copy
+// (the edge a fractional copy width leaves). A column counts as see-through when most of its pixels are.
+describe('the placeholder store (#8)', { timeout: 60_000 }, () => {
+  it('has no copy with a column of alpha below 255', async () => {
+    const publicDir = fileURLToPath(new URL('../placeholder-store/public/books/', import.meta.url));
+    const seeThrough: string[] = [];
+    let copies = 0;
+    for (const slug of (await readdir(publicDir)).sort()) {
+      for (const f of (await readdir(join(publicDir, slug))).filter((f) => /\.(avif|webp)$/.test(f)).sort()) {
+        copies++;
+        const { data, info } = await sharp(join(publicDir, slug, f))
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const { width: W, height: H, channels: C } = info;
+        const cols: number[] = [];
+        for (let x = 0; x < W; x++) {
+          let below = 0;
+          for (let y = 0; y < H; y++) if (data[(y * W + x) * C + 3]! < 255) below++;
+          if (below > H / 2) cols.push(x);
+        }
+        if (cols.length) seeThrough.push(`${slug}/${f} (${W}×${H}): columns ${cols.join(', ')}`);
+      }
+    }
+    expect(copies, 'copies in the store').toBeGreaterThan(0);
+    expect(seeThrough).toEqual([]);
   });
 });
