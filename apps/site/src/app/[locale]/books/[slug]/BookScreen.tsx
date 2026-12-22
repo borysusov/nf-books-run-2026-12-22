@@ -147,12 +147,18 @@ export function BookScreen({
     });
   };
 
-  /** Switch to Book `to`; past the first or last Book, bounce (switch-controller.ts). */
-  const switchTo = (to: number) => {
-    ctl.request(to, viewBox());
+  /**
+   * Switch to Book `to`, or one Book on or back from the controller's own index (`{ step }`); past the first or last
+   * Book, bounce (switch-controller.ts). One function for both, so React's compiler sees sync() only in event code.
+   */
+  const switchTo = (to: number | { step: 1 | -1 }) => {
+    if (typeof to === 'number') ctl.request(to, viewBox());
+    else ctl.step(to.step, viewBox());
     sync();
     run();
   };
+  /** One Book on (`1`) or back (`-1`) from the controller's own index, which React's `index` can lag (#9). */
+  const step = (dir: 1 | -1) => switchTo({ step: dir });
 
   const onVerticalDrag = (d: VerticalDrag) => {
     ctl.drag(d, viewBox());
@@ -169,8 +175,8 @@ export function BookScreen({
   const onWheel = useEffectEvent((e: WheelEvent) => {
     if (!forBook(e)) return;
     const k = e.deltaMode === 1 ? 16 : 1; // lines → px
-    const step = wheelSwitch(wheel.current, e.deltaX * k, e.deltaY * k, e.timeStamp);
-    if (step) switchTo(index + step);
+    const dir = wheelSwitch(wheel.current, e.deltaX * k, e.deltaY * k, e.timeStamp);
+    if (dir) step(dir);
   });
   useEffect(() => {
     const listener = (e: WheelEvent) => onWheel(e);
@@ -180,8 +186,8 @@ export function BookScreen({
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (!forBook(e)) return;
-    if (e.key === 'ArrowDown') switchTo(index + 1);
-    else if (e.key === 'ArrowUp') switchTo(index - 1);
+    if (e.key === 'ArrowDown') step(1);
+    else if (e.key === 'ArrowUp') step(-1);
     else return;
     e.preventDefault();
   });
