@@ -6,7 +6,7 @@
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { placeholderPage, type PlaceholderCover } from '@books/page-curl/placeholders';
-import { bookJsonSchema, siteJsonSchema } from '../src/index.ts';
+import { bookJsonSchema, siteJsonSchema, SIZES, THUMB_WIDTHS, WIDE_THUMB_WIDTH } from '../src/index.ts';
 
 const [svgDir, originalsDir] = process.argv.slice(2);
 if (!svgDir || !originalsDir) throw new Error('usage: placeholders.ts <placeholder-svg-dir> <originals-dir>');
@@ -73,6 +73,38 @@ const BOOKS: { slug: string; language: string; title: string; cover: Placeholder
   },
 ];
 
+/**
+ * A size near `w`×`h` px, in the same shape, whose copies all land on whole pixels across (#8), so none gets a half
+ * see-through edge column:
+ * - each web copy (`SIZES`, all multiples of the first, also at k × the size) is whole both ways: `S × SIZES[0] / L` is
+ *   whole, for the long side `L` and the short side `S`;
+ * - each Cover thumbnail (`THUMB_WIDTHS`, and `WIDE_THUMB_WIDTH` when the 1024 copy is wider) is whole across. Its
+ *   height can't be whole too while the Cover keeps its shape, and sharp draws an SVG at the smaller of the two scales,
+ *   so the height must round up (its fraction above one half): then the width is the scale that is drawn, and is exact.
+ * Pages get the same rule, so a Book whose Cover and Pages share a shape keeps them the same size. Picked by the
+ * smallest size error plus five times the shape error, the shape kept within 0.004 (the shape test allows 0.005).
+ */
+function wholeCopySize(w: number, h: number): [number, number] {
+  const target = Math.max(w, h);
+  const shape = Math.min(w, h) / target;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const roundsUp = (x: number) => x % 1 < 1e-9 || x % 1 > 0.505;
+  let best: { error: number; size: [number, number] } | undefined;
+  for (let L = Math.round(target * 0.93); L <= Math.round(target * 1.07); L++) {
+    const step = L / gcd(SIZES[0], L);
+    for (let S = step; S <= L; S += step) {
+      if (Math.abs(S / L - shape) >= 0.004) continue;
+      const [width, height] = w >= h ? [L, S] : [S, L];
+      const thumbs = [...THUMB_WIDTHS, ...((width * SIZES[0]) / L > WIDE_THUMB_WIDTH ? [WIDE_THUMB_WIDTH] : [])];
+      if (!thumbs.every((t) => roundsUp((height * t) / width))) continue;
+      const error = Math.abs(L / target - 1) + 5 * Math.abs(S / L / shape - 1);
+      if (!best || error < best.error) best = { error, size: [width, height] };
+    }
+  }
+  if (!best) throw new Error(`no whole-pixel size near ${w}×${h}`);
+  return best.size;
+}
+
 for (const [i, book] of BOOKS.entries()) {
   const { cover, spine, ...b } = book;
   const shape = shapes[i]!;
@@ -89,7 +121,8 @@ for (const [i, book] of BOOKS.entries()) {
     shelfOrder: i,
   });
   await writeFile(join(dir, 'book.json'), JSON.stringify(details, null, 2) + '\n');
-  // the real sizes scaled so the Pages' long side is 2048 px, the largest Web copy most Pages get
+  // the real sizes scaled so the Pages' long side is 2048 px, the largest Web copy most Pages get; each then moved to
+  // the nearest size whose copies are all whole pixels (#8)
   const fit = 2048 / Math.max(...shape.page);
   for (const [n, f] of svgs
     .sort()
@@ -100,7 +133,7 @@ for (const [i, book] of BOOKS.entries()) {
     const k = n === 0 && b.slug === 'placeholder-one' ? 2 : 1;
     const [w, h] = n === 0 ? shape.cover : shape.page;
     // drawn in whole units at the 2048 px size, declared at k times that, so its units stay square
-    const [width, height] = [Math.round(fit * w), Math.round(fit * h)];
+    const [width, height] = wholeCopySize(fit * w, fit * h);
     const drawn = placeholderPage(n, {
       width,
       height,
