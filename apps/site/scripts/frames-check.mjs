@@ -18,6 +18,7 @@ const PORT = Number(process.env.FRAMES_PORT ?? 3456);
 const URL = `http://localhost:${PORT}`;
 const BASE = process.argv[2] ?? 'origin/main';
 const TURN_SETTLE = 600; // ms after a Turn's counter moves before the next: its spring (ω 16, critically damped) is at rest ~1 s after the key, and the 60 recorded frames already took 0.5–1 s of that (#6)
+const SWITCH_SETTLE = 1500; // ms after a Switch's cube is gone before the next: the curl in place and idle, the neighbours' Covers in (kept at its value from before #6, which trimmed only the Turns)
 const LOCALES = ['en', 'be', 'ru', 'pl']; // the Title rows differ between Books in some Site languages only (#253)
 const GPU = ['--use-angle=metal', '--ignore-gpu-blocklist']; // the Mac's GPU, as the owner's browser has (#271)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -136,7 +137,7 @@ async function switches(page, paths) {
   for (const { key, at, to } of shelfWalk(paths.length)) {
     out[`${at}→${to}`] = await gaps(page, () => page.keyboard.press(key));
     await page.waitForFunction(() => !document.querySelector('.cube'), null, { timeout: 10_000 });
-    await wait(TURN_SETTLE); // the curl in place and idle before the next Switch
+    await wait(SWITCH_SETTLE); // the curl in place and idle before the next Switch
   }
   return out;
 }
