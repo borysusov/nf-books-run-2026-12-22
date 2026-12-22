@@ -1,24 +1,14 @@
 'use client';
 
-import { DEFAULTS } from '@books/page-curl/config';
-import { coverWidth, fillsPage, fitPage, openAt, type Box } from '@books/page-curl/frame';
+import type { Box } from '@books/page-curl/frame';
+import { StillBook } from '@books/page-curl/still';
 import type { ImageVariant } from '@books/page-curl/pick';
 import type { VerticalDrag } from '@books/page-curl/react';
 import type { Book, PageImage } from '@books/books';
 import { EditableText, EditBar, useLatestText } from '@books/editor';
 import { Button, buttonVariants } from '@books/ui';
 import { useLocale, useTranslations } from 'next-intl';
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type ReactNode,
-} from 'react';
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { BookInfo } from '../../../../components/BookInfo';
 import { LanguageSwitcher } from '../../../../components/LanguageSwitcher';
 import Link from 'next/link';
@@ -351,98 +341,24 @@ export function BookScreen({
   );
 }
 
-/** A linear-light value (0–1) as an sRGB channel (0–255). */
-const srgb = (v: number) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
-
-/**
- * A Page seen through its Sheet, mirrored, as the curl's shader draws it: `mix(page, white, backWhite) × (1 − backShade)`
- * in linear light, here by an SVG filter, which computes in linear light too (an sRGB opacity did not match, #188).
- * Round a Page that does not fill its half, the shader's white through the same mix: `1 − backShade`. The filter's id
- * is its own: Next keeps other Screens mounted, hidden, with their own faces.
- */
-function SeeThrough({ children }: { children: ReactNode }) {
-  const id = useId();
-  const { backWhite: white, backShade: shade } = DEFAULTS;
-  const fn = { type: 'linear', slope: (1 - white) * (1 - shade), intercept: white * (1 - shade) } as const;
-  const paper = srgb(1 - shade);
-  return (
-    <div
-      className="see-through"
-      style={{ background: `rgb(${paper} ${paper} ${paper})`, '--see-through': `url(#${id})` } as CSSProperties}
-    >
-      <svg aria-hidden width="0" height="0" className="absolute">
-        <filter id={id} colorInterpolationFilters="linearRGB">
-          <feComponentTransfer>
-            <feFuncR {...fn} />
-            <feFuncG {...fn} />
-            <feFuncB {...fn} />
-          </feComponentTransfer>
-        </filter>
-      </svg>
-      {children}
-    </div>
-  );
-}
-
 /**
  * A static image of what the viewer shows of a Book, at its remembered Page (else the Cover), placed in `box` as the
- * curl places it: its root is the Board's outline. A cube face, or (`still`) the Book's still image under the curl.
+ * curl places it (page-curl's StillBook, from the curl's own inputs). A cube face, or (`still`) the Book's still image
+ * under the curl.
  */
 function Face({ book, spread, box, still }: { book: ScreenBook; spread: boolean; box: Box; still?: boolean }) {
-  const { left, right, seeThrough } = openAt(pageOf(book.slug), book.pages.length, spread);
-  const { w, h, x, y, board, pageW } = fitPage(book.aspect, box, spread);
-  // the Cover: as tall as the Board's outline, the whole image across from the spine (#198), never short of the Board (#295)
-  const coverW = coverWidth(h, board, book.cover.w / book.cover.h, pageW);
-  // a Page as the curl's texture draws it; the Cover keeps its CSS "cover"
-  const fill = (i: number) => {
-    const v = book.pages[i]![0]!;
-    return i > 0 && v.w && fillsPage(v.w / v.h, pageW / h) ? 'fill' : undefined;
-  };
-  const page = (i: number) =>
-    i < book.pages.length ? (
-      // the exact URL the curl loads, so a prefetched or already seen Page comes from the cache
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={copyUrl(book, i, spread, box)}
-        alt=""
-        style={{ backgroundImage: `url(${book.blurs[i]})`, objectFit: fill(i) }}
-      />
-    ) : (
-      <EndCard {...book.end} still={still} />
-    );
-  // the Board's outline: the right half of a Spread until the Cover is turned (its back is the left half's Board, as
-  // wide as the right one, #207)
-  const from = !spread ? x : left === null ? x + w / 2 : x - board;
-  const outline = { left: from, top: y - board, width: x + w + board - from, height: h + 2 * board };
-  // the Board in the Cover's colour, and in its spine band's either side of the spine, as the curl draws it (#208)
-  const main = endCardColours(book.end.tone)['--end-board'];
-  const spine = (spread ? x + w / 2 : x) - from;
-  const band = book.end.spine && {
-    c: book.end.spine.colour,
-    from: spine - book.end.spine.width * coverW,
-    to: spine + book.end.spine.width * coverW,
-  };
-  const colour = band
-    ? `linear-gradient(to right, ${main} ${band.from}px, ${band.c} ${band.from}px ${band.to}px, ${main} ${band.to}px)`
-    : main;
   return (
-    <div
-      className="face-board"
-      data-spread={(spread && left !== null) || undefined}
-      style={{ ...outline, '--end-board': colour } as CSSProperties}
-    >
-      <div className="cube-page" style={{ width: w, height: h, left: x - from, top: board }}>
-        {spread && (left === null ? <div /> : seeThrough ? <SeeThrough>{page(left)}</SeeThrough> : page(left))}
-        {right === 0 ? (
-          // the Cover is the front Board, the object the Shelf shows
-          <span className="face-cover" style={{ left: from - x, top: -board, width: coverW, height: outline.height }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={copyUrl(book, 0, spread, box)} alt="" style={{ backgroundImage: `url(${book.blurs[0]})` }} />
-          </span>
-        ) : (
-          page(right)
-        )}
-      </div>
-    </div>
+    <StillBook
+      pages={book.pages}
+      blurs={book.blurs}
+      shown={pageOf(book.slug)}
+      spread={spread}
+      box={box}
+      aspect={book.aspect}
+      coverAspect={book.cover.w / book.cover.h}
+      board={endCardColours(book.end.tone)['--end-board']}
+      spine={book.end.spine}
+      end={<EndCard {...book.end} still={still} />}
+    />
   );
 }

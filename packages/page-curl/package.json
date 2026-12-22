@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./react": "./src/react/index.ts",
+    "./still": "./src/react/StillBook.tsx",
     "./pick": "./src/core/pick.ts",
     "./frame": "./src/core/frame.ts",
     "./config": "./src/core/config.ts",

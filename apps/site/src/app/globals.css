@@ -433,7 +433,7 @@
    * overlay the Book; on a phone the public screen is the Book and the back arrow only (#211, at the end).
    */
   .book-screen {
-    /* the Board's and the endpaper's faint grain; the curl draws its own (shaders.ts) */
+    /* the endpaper's faint grain; the curl (shaders.ts) and page-curl's StillBook draw their own */
     --grain: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .07 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
     box-sizing: border-box;
     height: 100dvh;
@@ -585,16 +585,14 @@
 
   /*
    * The Cover as an object, on the Shelf and opened (#198): hard-cover corners and a spine edge on the left. The curl
-   * draws the same (COVER_CORNERS and COVER_SPINE in page-curl's frame.ts).
+   * and page-curl's StillBook draw the same (COVER_CORNERS and COVER_SPINE in page-curl's frame.ts).
    */
-  .cover-picture,
-  .face-cover {
+  .cover-picture {
     overflow: hidden;
     border-radius: 0.125rem 0.375rem 0.375rem 0.125rem;
   }
 
-  .cover-picture::after,
-  .face-cover::after {
+  .cover-picture::after {
     content: '';
     position: absolute;
     inset: 0 auto 0 0;
@@ -657,53 +655,6 @@
   .cube[data-rest='to'] [data-face='from'],
   .cube[data-rest='from'] [data-face='to'] {
     visibility: hidden;
-  }
-
-  /* The Page (or Spread) in its Board: its size and place come inline from page-curl's fitPage, as the curl's (Face in BookScreen.tsx). */
-  .cube-page {
-    position: absolute;
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr); /* equal halves, whatever is in them: the End card's padding must not widen it */
-    grid-template-rows: 100%; /* the Page's height, not the image's: an auto row takes its intrinsic height, a fraction of a px more (#187) */
-  }
-
-  .cube-page > * {
-    width: 100%;
-    height: 100%;
-  }
-
-  /* The Board round the Pages and the Cover that fills it, as the curl draws them; placed inline by Face. */
-  .face-board {
-    position: absolute;
-    background: var(--grain), var(--end-board);
-    border-radius: 0 0.375rem 0.375rem 0; /* none at the spine, as the curl draws it */
-  }
-
-  .face-board[data-spread] {
-    border-radius: 0.375rem;
-  }
-
-  .cube-page .face-cover {
-    position: absolute;
-  }
-
-  .cube-page .face-cover img {
-    object-fit: cover;
-  }
-
-  .cube-page img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: contain; /* as the viewer fits a Page */
-    background-size: cover; /* the blur placeholder until the image is in */
-  }
-
-  /* A Page seen through its Sheet, mirrored, through the curl's mix with white (SeeThrough in BookScreen.tsx). */
-  .see-through img {
-    scale: -1 1;
-    filter: var(--see-through);
   }
 
   .book-turns {
