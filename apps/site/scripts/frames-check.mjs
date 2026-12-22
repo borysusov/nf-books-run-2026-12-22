@@ -8,8 +8,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { booksStore } from './books-store.mjs';
-import { FRAMES, PAGE_TURNS, MOTION_KEYS, RUNS, heading, recorded } from './frames-headings.mjs';
-import { regressed, throttled } from './regression.mjs';
+import { FRAMES, PAGE_TURNS, RUNS } from './frames-headings.mjs';
+import { STALL, report } from './frames-report.mjs';
 import { shelfWalk } from './shelf-walk.mjs';
 
 const { chromium } = createRequire(import.meta.url)('@playwright/test');
@@ -18,7 +18,6 @@ const PORT = Number(process.env.FRAMES_PORT ?? 3456);
 const URL = `http://localhost:${PORT}`;
 const BASE = process.argv[2] ?? 'origin/main';
 const TURN_SETTLE = 600; // ms after a Turn's counter moves before the next: its spring (ω 16, critically damped) is at rest ~1 s after the key, and the 60 recorded frames already took 0.5–1 s of that (#6)
-const STALL = 25; // ms: a rAF gap longer than this is a dropped frame the eye sees
 const LOCALES = ['en', 'be', 'ru', 'pl']; // the Title rows differ between Books in some Site languages only (#253)
 const GPU = ['--use-angle=metal', '--ignore-gpu-blocklist']; // the Mac's GPU, as the owner's browser has (#271)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -282,61 +281,6 @@ try {
 console.log(`Building and measuring this checkout (${head})…`);
 const after = await served(SITE, measure);
 
-const runs = (rs, key) => rs.map((r) => r[key]).join(' ');
-const worse = (a, b) => (b > a ? '  ← worse' : '');
-// every compared row: a title, then per size the rows' labels and runs, and the frames one run recorded
-const sections = [
-  ...MOTION_KEYS.map((motion) => ({
-    title: heading(motion),
-    frames: recorded(motion),
-    rows: Object.entries(before.motions[motion]).flatMap(([size, books]) =>
-      books.map((rs, i) => ({
-        label: `${size.padEnd(7)} Book ${i + 1}`,
-        main: rs,
-        branch: after.motions[motion][size][i],
-      })),
-    ),
-  })),
-  {
-    title: `Switch cube: ArrowDown down the Shelf, then ArrowUp back; rAF gaps over ${FRAMES} frames, ${RUNS} runs per pair`,
-    frames: FRAMES,
-    rows: Object.entries(before.cubes).flatMap(([size, pairs]) =>
-      Object.entries(pairs).map(([pair, rs]) => ({
-        label: `${size.padEnd(7)} Books ${pair}`,
-        main: rs,
-        branch: after.cubes[size]?.[pair] ?? [],
-      })),
-    ),
-  },
-];
-
-// ADR-0009: when `main` itself drops most frames, the Mac was throttled or busy, and no comparison counts
-const busy = sections.flatMap(({ title, frames, rows }) =>
-  rows.filter((r) => throttled(r.main, frames)).map((r) => ({ title, frames, ...r })),
-);
-if (busy.length) {
-  console.log(
-    `\nThe Mac was throttled or busy: ${base}'s median run dropped most frames, so these numbers don't count.`,
-  );
-  for (const { title, frames, label, main } of busy)
-    console.log(`  ${title.split(':')[0]}  ${label}  frames > ${STALL} ms of ${frames}: ${runs(main, 'stalls')}`);
-  console.log('Run it again with nothing else building.');
-  process.exit(1);
-}
-
-for (const { title, rows } of sections) {
-  console.log(`\n${title} (${base} | ${head})`);
-  for (const { label, main: rs, branch: as } of rows)
-    console.log(
-      `  ${label}  longest ms ${runs(rs, 'longest').padEnd(12)} | ${runs(as, 'longest').padEnd(12)}  frames > ${STALL} ms ${runs(rs, 'stalls').padEnd(6)} | ${runs(as, 'stalls')}${as.length && regressed(rs, as) ? '  ← worse' : ''}`,
-    );
-}
-console.log(
-  `\nSwitch: the settled cube face against the curl that takes over, desktop (${base} | ${head}); pass = 0 px`,
-);
-for (const [step, b] of Object.entries(before.settle)) {
-  const a = after.settle[step] ?? { moved: NaN, changed: NaN };
-  console.log(
-    `  ${step.padEnd(8)} Book moved px ${String(b.moved).padEnd(4)} | ${String(a.moved).padEnd(4)}  pixels changed ${String(b.changed).padEnd(7)} | ${a.changed}${worse(b.moved, a.moved)}`,
-  );
-}
+const { lines, exitCode } = report(before, after, { base, head });
+for (const l of lines) console.log(l);
+process.exit(exitCode);
