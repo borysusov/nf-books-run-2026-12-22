@@ -8,6 +8,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { booksStore } from './books-store.mjs';
+import { FRAMES, PAGE_TURNS, MOTION_KEYS, RUNS, heading, recorded } from './frames-headings.mjs';
 import { regressed, throttled } from './regression.mjs';
 
 const { chromium } = createRequire(import.meta.url)('@playwright/test');
@@ -15,10 +16,7 @@ const SITE = resolve(import.meta.dirname, '..');
 const PORT = Number(process.env.FRAMES_PORT ?? 3456);
 const URL = `http://localhost:${PORT}`;
 const BASE = process.argv[2] ?? 'origin/main';
-const RUNS = 3; // runs of each motion per Book and size: one stall can be chance, the same one three times is not
-const PAGE_TURNS = 2; // forward, then as many back: a short run of each, after the Cover Turn
 const TURN_SETTLE = 1500; // ms after a Turn's counter moves before the next: its spring at rest
-const FRAMES = 60; // rAF gaps one run of a motion records
 const STALL = 25; // ms: a rAF gap longer than this is a dropped frame the eye sees
 const LOCALES = ['en', 'be', 'ru', 'pl']; // the Title rows differ between Books in some Site languages only (#253)
 const GPU = ['--use-angle=metal', '--ignore-gpu-blocklist']; // the Mac's GPU, as the owner's browser has (#271)
@@ -293,17 +291,10 @@ const after = await served(SITE, measure);
 
 const runs = (rs, key) => rs.map((r) => r[key]).join(' ');
 const worse = (a, b) => (b > a ? '  ← worse' : '');
-const MOTIONS = {
-  opening: 'Opening: a tap on a Shelf Cover',
-  cover: 'Cover Turn: ArrowRight on a closed Book',
-  forward: `Page Turns forward: ${PAGE_TURNS} ArrowRight after the Cover Turn, the longest gap of any and their frames added`,
-  back: `Page Turns back: ${PAGE_TURNS} ArrowLeft after those, the longest gap of any and their frames added`,
-};
-const recorded = (motion) => (motion === 'forward' || motion === 'back' ? FRAMES * PAGE_TURNS : FRAMES);
 // every compared row: a title, then per size the rows' labels and runs, and the frames one run recorded
 const sections = [
-  ...Object.entries(MOTIONS).map(([motion, title]) => ({
-    title: `${title}; rAF gaps over ${recorded(motion)} frames, ${RUNS} runs per Book`,
+  ...MOTION_KEYS.map((motion) => ({
+    title: heading(motion),
     frames: recorded(motion),
     rows: Object.entries(before.motions[motion]).flatMap(([size, books]) =>
       books.map((rs, i) => ({
