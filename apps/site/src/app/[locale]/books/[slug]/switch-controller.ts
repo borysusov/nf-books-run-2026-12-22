@@ -104,6 +104,14 @@ export class SwitchController {
   }
 
   /**
+   * Switch to the next (`1`) or previous (`-1`) Book, measured from the Book the controller is on or heading to, not
+   * from the one React last rendered: two steps in one frame Switch two Books (#9).
+   */
+  step(dir: 1 | -1, box: Box) {
+    this.request(this.index + dir, box);
+  }
+
+  /**
    * A vertical drag: the cube follows the finger (a drag of the Book's height is a quarter turn, held back past the
    * first or last Book), and on release completes the Switch or springs back. A drag that starts during a Switch or
    * its loading is skipped to its release, also once the Switch is over.
