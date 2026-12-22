@@ -177,3 +177,17 @@ describe('Viewer: a Turn (#285)', () => {
     v.dispose();
   });
 });
+
+describe('Viewer.ctrl (#10)', () => {
+  it('keeps its TurnController private: outside code reaches it only through Viewer methods', () => {
+    // Checked by `tsc` (pnpm typecheck): the line under @ts-expect-error must not compile
+    const outside = (v: InstanceType<typeof Viewer>) => {
+      // @ts-expect-error `ctrl` is private, like `params`, `aspect` and `coverAspect`
+      return v.ctrl;
+    };
+    const v = new Viewer({ container: container() });
+    expect(typeof v.setVerticalDrag).toBe('function'); // the way in for a vertical drag handler
+    expect(outside).toBeTypeOf('function');
+    v.dispose();
+  });
+});
