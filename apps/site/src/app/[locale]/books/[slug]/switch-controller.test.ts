@@ -189,3 +189,51 @@ test('a 0×0 box never leaves a queued Switch fitted wrong (#291)', () => {
   until(c, () => !!c.switching?.settled);
   expect([c.index, c.shown]).toEqual([0, 0]);
 });
+
+test('two steps with no React render between them Switch two Books (#9)', () => {
+  // both steps land in the same frame: the second is measured from the Book the first is heading to
+  const c = make(4);
+  c.step(1, BOX);
+  c.step(1, BOX);
+  expect(c.switching).toMatchObject({ from: 0, to: 1, dir: 1 });
+  const seen: number[] = [];
+  for (let i = 0; i < 600 && !(c.index === 2 && c.switching?.settled); i++) {
+    c.tick(1 / 60);
+    if (c.switching) seen.push(c.switching.to);
+  }
+  expect(c.switching).toMatchObject({ from: 1, to: 2, dir: 1, settled: true });
+  expect([c.index, c.shown]).toEqual([2, 2]);
+  expect(seen).not.toContain(3);
+  c.ready();
+  // and back the same way: two steps up in one frame, two Books back
+  c.step(-1, BOX);
+  c.step(-1, BOX);
+  for (let i = 0; i < 600 && !(c.index === 0 && c.switching?.settled); i++) c.tick(1 / 60);
+  expect(c.switching).toMatchObject({ from: 1, to: 0, dir: -1, settled: true });
+  expect([c.index, c.shown]).toEqual([0, 0]);
+});
+
+test('a step just after a queued Switch has started is measured from the controller’s current Book (#9)', () => {
+  const c = make(4);
+  c.request(1, BOX);
+  frames(c, 3);
+  c.request(2, BOX); // queued: runs once the first Switch settles
+  until(c, () => c.switching?.from === 1 && c.switching.to === 2);
+  // the queued Switch to Book 2 has just started; a step up is measured from Book 2, so it turns the cube back to
+  // Book 1, not on to Book 0
+  const running = c.switching;
+  c.step(-1, BOX);
+  expect(c.index).toBe(1);
+  expect(c.switching).toBe(running); // the same Switch, turned back, not a new one queued
+  const seen: number[] = [];
+  for (let i = 0; i < 600 && c.switching !== null; i++) {
+    c.tick(1 / 60);
+    if (c.switching) seen.push(c.switching.to);
+  }
+  expect(c.switching).toBeNull();
+  expect([c.index, c.shown]).toEqual([1, 1]);
+  expect(seen).not.toContain(0);
+  frames(c, 60);
+  expect(c.switching).toBeNull();
+  expect(c.index).toBe(1);
+});

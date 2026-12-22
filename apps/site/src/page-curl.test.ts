@@ -290,3 +290,44 @@ describe('PageCurl: a jump in place when "open at" changes (#327)', () => {
     expect(last(onPageChange)).toBe(6);
   });
 });
+
+describe('PageCurl: a jump while a Turn is in flight ends the Turn (#12)', () => {
+  /** Lets the viewer's frame loop run long enough for any Turn to land. */
+  const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 1500)));
+
+  /** Opens at 4 Pages shown and starts a Turn to 6, which has not landed yet. */
+  const turning = async (props: Record<string, unknown>) => {
+    await show({ ...props, openAt: 4 });
+    await vi.waitFor(() => expect(props.onPageChange).toHaveBeenCalled());
+    await act(async () => (props.ref as { current: Handle }).current.next());
+    expect(props.onTurning).toHaveBeenLastCalledWith(true); // a Sheet is in flight
+    expect(last(props.onPageChange as ReturnType<typeof vi.fn>)).toBe(6);
+  };
+
+  const cases: [string, (props: Record<string, unknown>) => Promise<unknown>][] = [
+    ['an "open at" change', (props) => show({ ...props, openAt: 0 })],
+    ["the handle's goTo", (props) => act(async () => (props.ref as { current: Handle }).current.goTo(0))],
+  ];
+
+  for (const [how, jump] of cases) {
+    it(`after ${how}: all lie flat once, the jumped-to Pages are reported, and the cancelled Sheet says nothing more`, async () => {
+      const onPageChange = vi.fn();
+      const onTurning = vi.fn();
+      const ref = createRef<Handle>();
+      const props = { pages: book(9), layout: 'spread', onPageChange, onTurning, ref };
+      await turning(props);
+      onTurning.mockClear();
+      onPageChange.mockClear();
+
+      await jump(props);
+
+      expect(onTurning.mock.calls).toEqual([[false]]); // once: the Sheet in flight is gone
+      expect(onPageChange.mock.calls).toEqual([[0]]); // the Cover, where it jumped
+
+      await settle(); // long after the cancelled Turn would have landed
+
+      expect(onTurning.mock.calls).toEqual([[false]]); // no onTurning(true) from the cancelled Sheet
+      expect(onPageChange.mock.calls).toEqual([[0]]); // and no report of its old position, 6
+    });
+  }
+});

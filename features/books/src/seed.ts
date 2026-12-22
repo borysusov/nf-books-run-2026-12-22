@@ -108,15 +108,20 @@ async function readSiteJson(originalsDir: string): Promise<SiteJson> {
  * published manifest into `<store>/content`, each merged with the text already there (`withStoreText`).
  * Web copies the previous documents referenced and the new ones do not are removed. A Book in the store
  * with no folder stops the seed before anything is written. Files past the Preview are never opened (ADR-0004).
+ * Every Book gets `updatedAt` when given (the placeholders pass a fixed one, so a rerun writes the same documents, #7),
+ * else the current time.
  */
-export async function seed(originalsDir: string, storeDir: string): Promise<void> {
+export async function seed(
+  originalsDir: string,
+  storeDir: string,
+  { updatedAt = new Date().toISOString() }: { updatedAt?: string } = {},
+): Promise<void> {
   const { content, publicStore } = openStore(storeDir);
   // An old store's documents have no site title yet: read them as stored, and `withStoreText` fills it.
   const [published, draft] = [
     await readPublished(content, storedBeforeLayoutRemoval),
     await readDraft(content, storedBeforeLayoutRemoval),
   ];
-  const updatedAt = new Date().toISOString();
   const site = await readSiteJson(originalsDir);
   const books: Book[] = [];
 

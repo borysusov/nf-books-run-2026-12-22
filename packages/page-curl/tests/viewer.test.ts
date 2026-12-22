@@ -177,3 +177,102 @@ describe('Viewer: a Turn (#285)', () => {
     v.dispose();
   });
 });
+
+describe('Viewer.ctrl (#10)', () => {
+  it('keeps its TurnController private: outside code reaches it only through Viewer methods', () => {
+    // Checked by `tsc` (pnpm typecheck): the line under @ts-expect-error must not compile
+    const outside = (v: InstanceType<typeof Viewer>) => {
+      // @ts-expect-error `ctrl` is private, like `params`, `aspect` and `coverAspect`
+      return v.ctrl;
+    };
+    const v = new Viewer({ container: container() });
+    expect(typeof v.setVerticalDrag).toBe('function'); // the way in for a vertical drag handler
+    expect(outside).toBeTypeOf('function');
+    v.dispose();
+  });
+});
+
+describe('Viewer.setPages: overlapping loads (#11)', () => {
+  const PAGES = Array.from({ length: 12 }, (_, i) => `p${i}`);
+
+  /** A viewer whose texture loads finish only when the test says, one handle per `setPages` call. */
+  const overlapping = () => {
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => setTimeout(f, 0));
+    const onPageChange = vi.fn();
+    const v = new Viewer({ container: container(), onPageChange });
+    v.layout();
+    const finish: (() => void)[] = [];
+    vi.spyOn(v.textures, 'load').mockImplementation(
+      () =>
+        new Promise<void>((r) =>
+          finish.push(() => {
+            v.textures.urls = [...PAGES];
+            r();
+          }),
+        ),
+    );
+    vi.spyOn(v.textures, 'prepare').mockResolvedValue();
+    vi.spyOn(v.textures, 'get').mockImplementation(() => ({}) as never);
+    const done = () => {
+      vi.stubGlobal('requestAnimationFrame', () => 1);
+      v.dispose();
+    };
+    return { v, onPageChange, finish, done };
+  };
+  const index = (v: InstanceType<typeof Viewer>) => (v['ctrl'] as unknown as { index: number }).index;
+  const opening = (v: InstanceType<typeof Viewer>) => v['opening'] as unknown as boolean;
+
+  it('opens where the last goTo said, when the goTo comes after the first load finished and before the second', async () => {
+    const { v, onPageChange, finish, done } = overlapping();
+    const a = v.setPages(PAGES, 0);
+    const b = v.setPages(PAGES, 2); // an aspect change during the load starts a second one
+    finish[0]!();
+    await a;
+
+    v.goTo(5); // the latest load still runs: this decides where the Book opens
+    finish[1]!();
+    await b;
+
+    expect(index(v)).toBe(5);
+    expect(onPageChange).toHaveBeenLastCalledWith(5);
+    done();
+  });
+
+  it('an earlier load finishing first applies no open position, no Page change and does not end the Opening', async () => {
+    const { v, onPageChange, finish, done } = overlapping();
+    const a = v.setPages(PAGES, 0);
+    const b = v.setPages(PAGES, 3);
+    finish[0]!();
+    await a;
+
+    expect(onPageChange).not.toHaveBeenCalled();
+    expect(opening(v)).toBe(true); // the latest load is still opening the Book
+
+    finish[1]!();
+    await b;
+    expect(index(v)).toBe(3);
+    expect(onPageChange.mock.calls).toEqual([[3]]);
+    expect(opening(v)).toBe(false);
+    done();
+  });
+
+  it('an earlier load finishing after the latest one changes neither the position, the Page change nor the opening state', async () => {
+    const { v, onPageChange, finish, done } = overlapping();
+    const a = v.setPages(PAGES, 0);
+    const b = v.setPages(PAGES, 3);
+    finish[1]!();
+    await b;
+    expect(onPageChange.mock.calls).toEqual([[3]]);
+    v.goTo(4); // the Book is open: a jump moves it at once
+    expect(onPageChange).toHaveBeenLastCalledWith(4);
+    onPageChange.mockClear();
+
+    finish[0]!();
+    await a;
+
+    expect(index(v)).toBe(4);
+    expect(onPageChange).not.toHaveBeenCalled();
+    expect(opening(v)).toBe(false);
+    done();
+  });
+});
